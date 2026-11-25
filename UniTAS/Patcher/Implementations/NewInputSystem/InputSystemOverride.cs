@@ -15,6 +15,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Layouts;
 using UnityEngine.InputSystem.LowLevel;
 using MouseButton = UniTAS.Patcher.Models.VirtualEnvironment.MouseButton;
+using UnityEngine.InputSystem.Users;
 
 namespace UniTAS.Patcher.Implementations.NewInputSystem;
 
@@ -122,11 +123,43 @@ public class InputSystemOverride
         _overridden = true;
     }
 
+    private void RepairPlayerInputs()
+    {
+        try
+        {
+            var native = InputSystem.devices
+                .Where(d => d is Keyboard || d is Mouse || d is Gamepad).ToArray();
+
+            foreach (var p in PlayerInput.all)
+            {
+                _logger.LogDebug($"PlayerInput before: scheme={p.currentControlScheme}, " +
+                    $"map={p.currentActionMap?.name}, devices={string.Join(",", p.devices.Select(d => d.name).ToArray())}");
+
+                var map = p.currentActionMap;
+                p.user.UnpairDevices();
+                foreach (var d in native) InputUser.PerformPairingWithDevice(d, p.user);
+
+                try { p.SwitchCurrentControlScheme(native.Where(d => !(d is Gamepad)).ToArray()); }
+                catch (Exception e) { _logger.LogWarning($"SwitchCurrentControlScheme failed: {e.Message}"); }
+
+                p.currentActionMap = null;
+                p.currentActionMap = map;
+
+                _logger.LogDebug($"PlayerInput after: scheme={p.currentControlScheme}, " +
+                    $"map={p.currentActionMap?.name}, devices={string.Join(",", p.devices.Select(d => d.name).ToArray())}");
+            }
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning($"RepairPlayerInputs failed: {e}");
+        }
+    }
+
     private void OnMovieEnd()
     {
         _overridden = false;
-
         RestoreNativeDevices();
+        RepairPlayerInputs();
         LogConnectedDevices();
     }
 
