@@ -9,24 +9,46 @@ using Object = UnityEngine.Object;
 namespace UniTAS.Patcher.Implementations.Trackers;
 
 [Singleton]
-public class ObjectTracker(ILogger logger) : IObjectTrackerUpdate, IOnGameRestart
+public class ObjectTracker(ILogger logger) : IObjectTrackerUpdate, IOnPreGameRestart
 {
     private readonly List<Object> _dontDestroyGameObjects = [];
 
-    public void OnGameRestart(DateTime startupTime, bool preSceneLoad)
+    // Objects that own native/external state (e.g. Steam). Destroying them shuts that state down
+    // (SteamManager.OnDestroy calls SteamAPI.Shutdown), and nothing recreates it after a soft restart.
+    private static bool IsPreserved(Object obj)
     {
-        if (!preSceneLoad) return;
+        return obj.name == "SteamManager";
+    }
 
+    public void OnPreGameRestart()
+    {
         logger.LogDebug($"Destroying {_dontDestroyGameObjects.Count} DontDestroyOnLoad objects");
 
-        foreach (var obj in _dontDestroyGameObjects)
+        var toDestroy = _dontDestroyGameObjects.ToArray();
+        _dontDestroyGameObjects.Clear();
+
+        foreach (var obj in toDestroy)
         {
             if (obj == null) continue;
-            logger.LogDebug($"Destroying {obj.name}");
-            Object.Destroy(obj);
-        }
 
-        _dontDestroyGameObjects.Clear();
+            if (IsPreserved(obj))
+            {
+                logger.LogDebug($"Keeping {obj.name} (preserved)");
+                _dontDestroyGameObjects.Add(obj);
+                continue;
+            }
+
+            logger.LogDebug($"Destroying {obj.name}");
+            try
+            {
+                Object.DestroyImmediate(obj);
+            }
+            catch (Exception e)
+            {
+                logger.LogWarning($"DestroyImmediate failed for {obj.name}, falling back to Destroy: {e}");
+                Object.Destroy(obj);
+            }
+        }
     }
 
     public void DontDestroyOnLoadAddRoot(Object obj)

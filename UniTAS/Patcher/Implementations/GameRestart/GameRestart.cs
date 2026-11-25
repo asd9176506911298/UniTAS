@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using UniTAS.Patcher.External;
 using UniTAS.Patcher.Implementations.Coroutine;
+using UniTAS.Patcher.Implementations.Trackers;
 using UniTAS.Patcher.Interfaces.Coroutine;
 using UniTAS.Patcher.Interfaces.DependencyInjection;
 using UniTAS.Patcher.Interfaces.Events.SoftRestart;
@@ -61,7 +62,14 @@ public class GameRestart : IGameRestart
 
         foreach (var gameRestart in onPreGameRestart)
         {
-            OnPreGameRestart += gameRestart.OnPreGameRestart;
+            if (gameRestart is ObjectTracker)
+                OnPreGameRestart += gameRestart.OnPreGameRestart;
+        }
+
+        foreach (var gameRestart in onPreGameRestart)
+        {
+            if (gameRestart is not ObjectTracker)
+                OnPreGameRestart += gameRestart.OnPreGameRestart;
         }
 
         updateEvents.AddPriorityCallback(CallbackUpdate.AwakeUnconditional, AwakeUnconditional,

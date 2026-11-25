@@ -20,6 +20,14 @@ public class StaticFieldStorage(
     ITryFreeMalloc freeMalloc,
     IFinalizeSuppressor finalizeSuppressor) : IOnPreGameRestart
 {
+    // Types whose static state is tied to native/external state that UniTAS can't recreate.
+    // Resetting them leaves the game talking to a "not initialized" native library.
+    private static bool IsPreserved(Type type)
+    {
+        var ns = type?.Namespace;
+        return ns != null && (ns == "Steamworks" || ns.StartsWith("Steamworks."));
+    }
+
     public void OnPreGameRestart()
     {
         logger.LogDebug("resetting static fields");
@@ -37,6 +45,12 @@ public class StaticFieldStorage(
         {
             var field = classStaticInfoTracker.StaticFields[i];
             var typeName = field.DeclaringType?.FullName ?? "unknown_type";
+
+            if (IsPreserved(field.DeclaringType))
+            {
+                logger.LogDebug($"keeping static field (preserved): {typeName}.{field.Name}");
+                continue;
+            }
 
             logger.LogDebug($"resetting static field: {typeName}.{field.Name}");
 
@@ -76,6 +90,8 @@ public class StaticFieldStorage(
         for (var i = 0; i < ctorInvokeCount; i++)
         {
             var staticCtorType = classStaticInfoTracker.StaticCtorInvokeOrder[i];
+            if (IsPreserved(staticCtorType)) continue;
+
             var cctor = staticCtorType.TypeInitializer;
             if (cctor == null) continue;
             logger.LogDebug($"Calling static constructor for type: {cctor.DeclaringType?.FullName ?? "unknown_type"}");
