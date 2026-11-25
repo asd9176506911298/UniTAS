@@ -216,7 +216,7 @@ public class AsyncOperationTracker : IAsyncOperationTracker, ISceneLoadTracker, 
 
     public void OnEndOfFrame() => CallPendingCallbacks(true);
 
-    public void AwakeActual() => CallPendingCallbacks(false);
+    public void AwakeActual() => CallPendingCallbacks(false, fromAwake: true);
 
     public void StartActual() => CallPendingCallbacks(false);
 
@@ -246,7 +246,7 @@ public class AsyncOperationTracker : IAsyncOperationTracker, ISceneLoadTracker, 
         CallPendingCallbacks(false);
     }
 
-    private void CallPendingCallbacks(bool endOfFrame)
+    private void CallPendingCallbacks(bool endOfFrame, bool fromAwake = false)
     {
         if (_pendingLoadCallbacks.Count == 0) return;
 
@@ -256,6 +256,7 @@ public class AsyncOperationTracker : IAsyncOperationTracker, ISceneLoadTracker, 
         {
             var data = _pendingLoadCallbacks[i];
             var op = data.Op;
+            if (fromAwake && data is AsyncSceneLoadData) continue;
             if (op != null)
             {
                 var state = _tracked[op];
