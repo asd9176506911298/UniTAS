@@ -34,6 +34,7 @@ public class MovieRunner
     private string _lastMap;
     private string _waitMap;
     private int _waitMapStart;
+    private int _waitMapLimit = 3600;
 
     public MovieRunner(ManualLogSource log, InputInjector input)
     {
@@ -44,6 +45,7 @@ public class MovieRunner
     public bool Start(string path)
     {
         if (!File.Exists(path)) return false;
+        if (Running) Stop();
 
         _script = new Script(CoreModules.Preset_SoftSandbox);
 
@@ -83,6 +85,16 @@ public class MovieRunner
             _log.LogInfo($"[script] frame {_frame}: {args[0].CastToString()}");
             return DynValue.Nil;
         });
+        movie["chat_open"] = DynValue.NewCallback((ctx, args) =>
+            DynValue.NewBoolean(IsChatOpen()));
+        movie["map"] = DynValue.NewCallback((ctx, args) =>
+            DynValue.NewString(CurrentMapId() ?? ""));
+        // movie.dump("label") -> one line with the game state, to compare runs
+        movie["dump"] = DynValue.NewCallback((ctx, args) =>
+        {
+            DumpGameState(args.Count > 0 ? args[0].CastToString() : "");
+            return DynValue.Nil;
+        });
         movie["wait_scene"] = DynValue.NewCallback((ctx, args) =>
         {
             _waitScene = args[0].CastToString();
@@ -90,10 +102,11 @@ public class MovieRunner
             _log.LogInfo($"[movie] frame {_frame}: waiting for scene '{_waitScene}'");
             return DynValue.NewYieldReq(new DynValue[0]);
         });
-        movie["wait_map"] = DynValue.NewCallback((ctx, args) =>
+                movie["wait_map"] = DynValue.NewCallback((ctx, args) =>
         {
             _waitMap = args[0].CastToString();
             _waitMapStart = _frame;
+            _waitMapLimit = (args.Count > 1 && args[1].Type == DataType.Number) ? (int)args[1].Number : 3600;
             _log.LogInfo($"[movie] frame {_frame}: waiting for map '{_waitMap}'");
             return DynValue.NewYieldReq(new DynValue[0]);
         });
@@ -132,6 +145,53 @@ public class MovieRunner
         Running = true;
         _log.LogInfo($"[movie] started: {path}");
         return true;
+    }
+
+    private static bool IsChatOpen()
+    {
+        try
+        {
+            var w = GameScene.Instance?.messageWindowManager;
+            return w != null && w.IsOpen;
+        }
+        catch { return false; }
+    }
+    private void DumpGameState(string label)
+    {
+        string mapId = "-", pos = "-", dir = "-", world = "-", steps = "-", play = "-";
+
+        try
+        {
+            var s = GameScene.Instance;
+            if (s != null && s.CurrentMap != null)
+            {
+                var map = s.CurrentMap;
+                if (map.MapData != null) mapId = map.MapData.Id;
+                var p = map.Player;
+                if (p != null)
+                {
+                    pos = $"{p.Position.x},{p.Position.y}";
+                    dir = p.Direction.ToString();
+                    try
+                    {
+                        var w = p.transform.position;   // sub-tile position while walking
+                        world = $"{w.x:F4},{w.y:F4}";
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch (Exception e) { mapId = "err:" + e.Message; }
+
+        try
+        {
+            var pd = Blue.Data.UserData.GetPlayerData();
+            steps = pd.Steps.Value.Get().ToString();
+            play = pd.PlayTime.Value.Get().ToString();
+        }
+        catch { }
+
+        _log.LogInfo($"[state] {label} | map={mapId} pos={pos} dir={dir} world={world} steps={steps} play={play}");
     }
     private static string CurrentMapId()
     {
@@ -271,7 +331,7 @@ public class MovieRunner
                 _log.LogInfo($"[movie] frame {_frame}: map '{_waitMap}' ready (waited {_frame - _waitMapStart} frames)");
                 _waitMap = null;
             }
-            else if (_frame - _waitMapStart > 3600)
+            else if (_frame - _waitMapStart > _waitMapLimit)
             {
                 _log.LogError($"[movie] timeout waiting for map '{_waitMap}'");
                 Stop();

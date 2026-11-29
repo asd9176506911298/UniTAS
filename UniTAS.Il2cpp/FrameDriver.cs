@@ -6,6 +6,7 @@ using UnityEngine.InputSystem;
 using BepInEx;
 using BepInEx.Logging;
 using UnityEngine;
+using System.Text.RegularExpressions;
 
 namespace UniTAS.Il2cpp;
 
@@ -39,7 +40,7 @@ public class FrameDriver : MonoBehaviour
         if (!_started && _frame == 300)
         {
             _started = true;
-            if (AutoStart.Value) PlaySelected(false);
+            if (AutoStart.Value) PlaySelected();
         }
 
         _movie.Tick();
@@ -53,7 +54,7 @@ public class FrameDriver : MonoBehaviour
         if (kb.pageDownKey.wasPressedThisFrame) CycleMovie(+1);
         if (kb.pageUpKey.wasPressedThisFrame) CycleMovie(-1);
         if (kb.f11Key.wasPressedThisFrame) _movie.Abort();
-        if (kb.f10Key.wasPressedThisFrame) PlaySelected(true);
+        if (kb.f10Key.wasPressedThisFrame) PlaySelected();
     }
 
     private static string[] ListMovies()
@@ -73,11 +74,29 @@ public class FrameDriver : MonoBehaviour
         Log.LogInfo($"[movie] selected: {files[i]} ({i + 1}/{files.Length})");
     }
 
-    private void PlaySelected(bool restart)
+    private void PlaySelected()
     {
         var path = Path.Combine(MoviesDir, Selected.Value);
         if (!File.Exists(path)) { Log.LogWarning($"[movie] file not found: {path}"); return; }
-        if (restart) _movie.RestartAndPlay(path);
+        if (WantsRestart(path)) _movie.RestartAndPlay(path);
         else _movie.Start(path);
+    }
+
+    // MOVIE_CONFIG.restart = true/false in the movie file (default true)
+    private static bool WantsRestart(string path)
+    {
+        try
+        {
+            foreach (var raw in File.ReadAllLines(path))
+            {
+                var line = raw;
+                int c = line.IndexOf("--");
+                if (c >= 0) line = line.Substring(0, c);          // ignore comments
+                var m = Regex.Match(line, @"\brestart\s*=\s*(true|false)");
+                if (m.Success) return m.Groups[1].Value == "true";
+            }
+        }
+        catch { }
+        return true;
     }
 }
