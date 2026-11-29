@@ -1,8 +1,8 @@
 using System;
+using System.IO;
+using BepInEx;
 using BepInEx.Logging;
 using UnityEngine;
-using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.LowLevel;
 
 namespace UniTAS.Il2cpp;
 
@@ -11,49 +11,30 @@ public class FrameDriver : MonoBehaviour
     public static ManualLogSource Log;
 
     private int _frame;
+    private bool _started;
+    private InputInjector _input;
+    private MovieRunner _movie;
 
     public FrameDriver(IntPtr ptr) : base(ptr) { }
 
     private void Update()
     {
         _frame++;
-        if (_frame < 1490 || _frame > 2030) return;
-        try { Probe(); }
-        catch (Exception e) { Log.LogError($"[f{_frame}] probe failed: {e}"); }
-    }
 
-    private void Probe()
-    {
-        var kb = Keyboard.current;
-        if (kb == null) { Log.LogWarning($"[f{_frame}] Keyboard.current is null"); return; }
-
-        if (_frame == 1490)
+        if (_input == null)
         {
-            Log.LogInfo($"before: focused={Application.isFocused} kb.enabled={kb.enabled} " +
-                        $"bg={InputSystem.settings.backgroundBehavior}");
-
-            // keep receiving input even when the game window is not focused
-            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
-            if (!kb.enabled) InputSystem.EnableDevice(kb);
-
-            Log.LogInfo($"after:  kb.enabled={kb.enabled} bg={InputSystem.settings.backgroundBehavior}");
+            _input = new InputInjector(Log);
+            _movie = new MovieRunner(Log, _input);
         }
 
-        if (_frame >= 1495)
-            Log.LogInfo($"[f{_frame}] Enter isPressed={kb.enterKey.isPressed} " +
-                        $"wasPressedThisFrame={kb.enterKey.wasPressedThisFrame}");
+        // wait for the game to finish loading, then play config\movie.lua once
+        if (!_started && _frame == 300)
+        {
+            _started = true;
+            var path = Path.Combine(Paths.ConfigPath, "movie.lua");
+            if (!_movie.Start(path)) Log.LogInfo($"[movie] no script at {path}");
+        }
 
-        if (_frame == 2000)
-        {
-            var down = new KeyboardState();
-            down.Press(Key.Enter);
-            InputSystem.QueueStateEvent(kb, down, -1.0);
-            Log.LogInfo($"[f{_frame}] queued Enter down");
-        }
-        else if (_frame == 2010)
-        {
-            InputSystem.QueueStateEvent(kb, new KeyboardState(), -1.0);
-            Log.LogInfo($"[f{_frame}] queued Enter up");
-        }
+        _movie.Tick();
     }
 }

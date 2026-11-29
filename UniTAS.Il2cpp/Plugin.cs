@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace UniTAS.Il2cpp;
 
-[BepInPlugin("unitas.il2cpp", "UniTAS IL2CPP", "0.0.2")]
+[BepInPlugin("unitas.il2cpp", "UniTAS IL2CPP", "0.0.3")]
 public class Plugin : BasePlugin
 {
     public override void Load()
