@@ -5,6 +5,7 @@
     <RootNamespace>UniTAS.Il2cpp</RootNamespace>
     <LangVersion>12.0</LangVersion>
     <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GameDir>E:\Steam\steamapps\common\Aooni2</GameDir>
   </PropertyGroup>
   <ItemGroup>
@@ -16,6 +17,11 @@
     <Reference Include="Il2Cppmscorlib"><HintPath>$(GameDir)\BepInEx\interop\Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine"><HintPath>$(GameDir)\BepInEx\interop\UnityEngine.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.InputSystem"><HintPath>$(GameDir)\BepInEx\interop\Unity.InputSystem.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.InputModule"><HintPath>$(GameDir)\BepInEx\interop\UnityEngine.InputModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(GameDir)\BepInEx\interop\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Shirakami" Publicize="true">
       <HintPath>$(GameDir)\BepInEx\interop\Shirakami.dll</HintPath>
       <Private>false</Private>

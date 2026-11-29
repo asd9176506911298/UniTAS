@@ -6,6 +6,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using Shirakami.SceneManagement;
 
+
 namespace UniTAS.Il2cpp;
 
 public class MovieRunner
@@ -30,6 +31,9 @@ public class MovieRunner
     private readonly System.Collections.Generic.HashSet<string> _keep = new();
     private int _dumpAt = -1;
     private string _restartScene;
+    private string _lastMap;
+    private string _waitMap;
+    private int _waitMapStart;
 
     public MovieRunner(ManualLogSource log, InputInjector input)
     {
@@ -69,11 +73,28 @@ public class MovieRunner
         var movie = new Table(_script);
         // yields the coroutine: the movie continues on the next frame
         movie["frame_advance"] = DynValue.NewCallback((ctx, args) => DynValue.NewYieldReq(new DynValue[0]));
+        // movie.scene() -> name of the active scene
+        movie["scene"] = DynValue.NewCallback((ctx, args) =>
+            DynValue.NewString(SceneManager.GetActiveScene().name));
+
+        // movie.log("text") -> writes to the BepInEx log
+        movie["log"] = DynValue.NewCallback((ctx, args) =>
+        {
+            _log.LogInfo($"[script] frame {_frame}: {args[0].CastToString()}");
+            return DynValue.Nil;
+        });
         movie["wait_scene"] = DynValue.NewCallback((ctx, args) =>
         {
             _waitScene = args[0].CastToString();
             _waitStart = _frame;
             _log.LogInfo($"[movie] frame {_frame}: waiting for scene '{_waitScene}'");
+            return DynValue.NewYieldReq(new DynValue[0]);
+        });
+        movie["wait_map"] = DynValue.NewCallback((ctx, args) =>
+        {
+            _waitMap = args[0].CastToString();
+            _waitMapStart = _frame;
+            _log.LogInfo($"[movie] frame {_frame}: waiting for map '{_waitMap}'");
             return DynValue.NewYieldReq(new DynValue[0]);
         });
         movie["restart"] = DynValue.NewCallback((ctx, args) =>
@@ -102,10 +123,39 @@ public class MovieRunner
         _origTarget = Application.targetFrameRate;
 
         _frame = 0;
+        _waitScene = null;
+        _waitMap = null;
+        _restartPending = false;
+        _dumpAt = -1;
+        _lastMap = null;
         _lastScene = null;
         Running = true;
         _log.LogInfo($"[movie] started: {path}");
         return true;
+    }
+    private static string CurrentMapId()
+    {
+        try
+        {
+            var s = GameScene.Instance;
+            if (s == null || s.CurrentMap == null || s.CurrentMap.MapData == null) return null;
+            return s.CurrentMap.MapData.Id;
+        }
+        catch { return null; }
+    }
+
+    private static bool InTransition()
+    {
+        try { var s = GameScene.Instance; return s != null && s.IsMapTransition; }
+        catch { return false; }
+    }
+
+    private void LogMapChange()
+    {
+        var id = CurrentMapId();
+        if (id == null || id == _lastMap) return;
+        _lastMap = id;
+        _log.LogInfo($"[movie] frame {_frame}: map = '{id}'");
     }
 
     private void DumpState()
@@ -172,18 +222,20 @@ public class MovieRunner
 
         Time.timeScale = 1f;
         _lastScene = null;
+        _lastMap = null;
         _dumpAt = _frame + 120;
         if (_restartScene == null) ResetSceneController();
         if (_restartScene != null) SceneManager.LoadScene(_restartScene);
         else SceneManager.LoadScene(0);
     }
     
-        // call once per frame
+    // call once per frame
     public void Tick()
     {
         if (!Running) return;
 
         LogSceneChange();
+        LogMapChange();
 
         if (_dumpAt > 0 && _frame >= _dumpAt)
         {
@@ -201,6 +253,27 @@ public class MovieRunner
             else if (_frame - _waitStart > 3600)
             {
                 _log.LogError($"[movie] timeout waiting for scene '{_waitScene}'");
+                Stop();
+                return;
+            }
+            else
+            {
+                _frame++;
+                _input.Flush();
+                return;
+            }
+        }
+
+        if (_waitMap != null)
+        {
+            if (CurrentMapId() == _waitMap && !InTransition())
+            {
+                _log.LogInfo($"[movie] frame {_frame}: map '{_waitMap}' ready (waited {_frame - _waitMapStart} frames)");
+                _waitMap = null;
+            }
+            else if (_frame - _waitMapStart > 3600)
+            {
+                _log.LogError($"[movie] timeout waiting for map '{_waitMap}'");
                 Stop();
                 return;
             }
@@ -264,6 +337,24 @@ public class MovieRunner
         // fast: as fast as possible. not fast: keep real time in step with game time
         Application.targetFrameRate = fast ? -1 : (int)Math.Round(fps);
         _log.LogInfo($"[movie] fps={fps}, fast={fast}");
+    }
+
+    public void Abort()
+    {
+        if (!Running) return;
+        _log.LogInfo("[movie] aborted by user");
+        Stop();
+    }
+
+    // one-key restart: stop current movie, soft restart the game, play the movie from the top
+    public bool RestartAndPlay(string path)
+    {
+        if (Running) Stop();
+        _keep.Clear();
+        _keep.Add("*");
+        _restartScene = null;
+        DoRestart();
+        return Start(path);
     }
 
     private void Stop()

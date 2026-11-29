@@ -13,6 +13,12 @@ public class Plugin : BasePlugin
         Log.LogInfo("UniTAS IL2CPP plugin loaded");
         Log.LogInfo($"Unity version: {Application.unityVersion}");
 
+        FrameDriver.MoviesDir = System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "movies");
+        FrameDriver.Selected = Config.Bind("Movie", "Selected", "movie.lua",
+            "Movie file inside config\\movies (PageUp/PageDown to change)");
+        FrameDriver.AutoStart = Config.Bind("Movie", "AutoStart", false,
+            "Play the selected movie once at startup, without restarting the game");
+
         FrameDriver.Log = Log;
         ClassInjector.RegisterTypeInIl2Cpp<FrameDriver>();
 
